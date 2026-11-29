@@ -454,7 +454,7 @@ if (typeof module!=='undefined') module.exports.makeZip=makeZip;
 <script>
 // الواجهة
 const CFG={url:"https://rdhmulfhwgdjtadpcsge.supabase.co",key:"sb_publishable_7zeqh0Qa5ppXCgqlohLVdA_JwtEEHoT",fn:"smart-processor",bucket:"report-photos",domain:"raneen.app"};
-const ROLE_AR={INSPECTOR:"مراقب جودة",AREA_MANAGER:"مدير منطقة",DEPT_MANAGER:"نائب مدير الإدارة",DEPT_DIRECTOR:"مدير الإدارة",ADMIN:"مدير النظام",VIEWER:"مشاهد إدارة"};
+const ROLE_AR={INSPECTOR:"مراقب جودة",AREA_MANAGER:"مدير منطقة",DEPT_MANAGER:"نائب مدير الإدارة",DEPT_DIRECTOR:"مدير الإدارة",ADMIN:"مدير النظام",VIEWER:"مشاهد إدارة",EXHIBITION_MANAGER:"مدير منطقة المعارض"};
 const ST={SUBMITTED:"مُرسل — بانتظار مدير المنطقة",REVIEWED:"تمت المراجعة — بانتظار نائب مدير الإدارة",RETURNED:"أُعيد للمراقب",FINAL_APPROVED:"معتمد نهائيًا"};
 const ST_SHORT={SUBMITTED:"مُرسل",REVIEWED:"تمت المراجعة",RETURNED:"مُعاد",FINAL_APPROVED:"معتمد"};
 const ACT_AR={SUBMITTED:"إرسال التقرير",RESUBMITTED:"إعادة إرسال بعد التعديل",REVIEWED:"مراجعة واعتماد (مدير المنطقة)",RETURNED:"إعادة للتعديل",RETURN_TO_AREA:"إعادة إلى مدير المنطقة",EDITED:"تعديل المحتوى (مدير)",FINAL_APPROVED:"اعتماد نهائي"};
@@ -541,10 +541,11 @@ async function changePw(){
   try{await api('/auth/v1/user',{method:'PUT',body:{password:a}});await api('/rest/v1/rpc/password_changed',{method:'POST',body:{}});ME.must_change=false;await loadAll();view={tab:'reports'};render()}
   catch(e){el('lerr').textContent=errTxt(e)}
 }
+const roRole=()=>!!ME&&(ME.role==='VIEWER'||ME.role==='EXHIBITION_MANAGER');   // مشاهد إدارة أو مدير منطقة معارض: قراءة فقط
 async function viewerReports(){   // مشاهد الإدارة: التقارير المعتمدة نهائيًا وجزء إدارته بس (السيرفر بيفلتر)
   let since=null,out=[];
   for(let i=0;i<50;i++){
-    const rows=await api('/rest/v1/rpc/viewer_reports',{method:'POST',body:since?{p_since:since,p_limit:200}:{p_limit:200}});
+    const rows=await api('/rest/v1/rpc/'+(ME&&ME.role==='EXHIBITION_MANAGER'?'exhibition_reports':'viewer_reports'),{method:'POST',body:since?{p_since:since,p_limit:200}:{p_limit:200}});
     if(!rows||!rows.length) break;
     out=out.concat(rows);
     const last=rows[rows.length-1].updated_at;
@@ -560,7 +561,7 @@ async function fetchCatalog(){ const all=[]; let off=0; for(;;){ const page=awai
 const catSig=items=>{ try{ return JSON.stringify(items.map(i=>[i.kind,i.id,i.data])) }catch(e){ return '' } };
 let CAT_BASE='';   // بصمة الكتالوج وقت آخر تحميل/حفظ: بنقارن بيها قبل أي حفظ عشان ما نمسحش تعديل جهاز تاني
 async function loadAll(){
-  const viewer=!!ME&&ME.role==='VIEWER';
+  const viewer=roRole();
   const [cat,prof,reps,seats]=await Promise.all([
     fetchCatalog(),
     api('/rest/v1/profiles?select=*'),
@@ -681,7 +682,7 @@ function reportsView(){
     <div class="card tile t-warn"><div class="big">${pend||cnt('SUBMITTED')+cnt('REVIEWED')}</div><div class="muted">${mgr?'تحتاج إجراء':'قيد المراجعة'}</div></div>
     <div class="card tile t-bad"><div class="big">${cnt('RETURNED')}</div><div class="muted">معادة للمراقب</div></div>
     <div class="card tile t-good"><div class="big">${cnt('FINAL_APPROVED')}</div><div class="muted">معتمدة نهائيًا</div></div></div>`;
-  return (ME.role==='VIEWER'?'':kp)+`<div class="row wrap noprint" style="margin-bottom:10px">${mgr?`<button class="opt ${FILTER.pending?'on':''}" data-act="fpend" data-id="1">تحتاج إجراء</button><button class="opt ${FILTER.pending?'':'on'}" data-act="fpend" data-id="0">الكل</button>`:''}
+  return (roRole()?'':kp)+`<div class="row wrap noprint" style="margin-bottom:10px">${mgr?`<button class="opt ${FILTER.pending?'on':''}" data-act="fpend" data-id="1">تحتاج إجراء</button><button class="opt ${FILTER.pending?'':'on'}" data-act="fpend" data-id="0">الكل</button>`:''}
     <input id="q" class="grow" placeholder="بحث بالفرع أو رقم التقرير أو المراقب" value="${esc(FILTER.q)}" style="margin:0;min-width:200px"></div>`
    +(list.length?list.map(r=>`<div class="card click" data-act="openReport" data-id="${esc(r.id)}"><div class="row"><b class="grow">${esc((byId(C.branches,r.branch_id)||{}).name||'فرع محذوف')}</b><span class="chip st-${r.status}">${ST_SHORT[r.status]||r.status}</span></div>
      <div class="muted">${esc(r.report_number)}${visitOf(r)?' · '+visitOf(r):''} · ${fmtD((r.data&&r.data.inspection&&r.data.inspection.visitDate)||Date.parse(r.updated_at))} · المراقب: ${esc(r._inspNames||NAMES[r.inspector_id]||'')}${r._waiting&&r._waiting.length?' · ⏳ في انتظار '+esc(r._waiting.map(w=>w.name).join('، ')):''}</div></div>`).join(''):'<p class="muted">مفيش تقارير.</p>');
@@ -754,7 +755,7 @@ function reportView(){
   const r=curReport(); if(!r) return '<p>التقرير مش موجود</p>';
   const editing=!!(EDIT&&EDIT.id===r.id); const rr=editing?Object.assign({},r,{data:Object.assign({},r.data,{findings:EDIT.findings})}):r; const b=view.b=buildReport(rr,NAMES);
   const wait=!!(r._waiting&&r._waiting.length); const canArea=ME.role==='AREA_MANAGER'&&r.status==='SUBMITTED'&&!wait, canDept=ME.role==='DEPT_MANAGER'&&r.status==='REVIEWED'&&!wait;
-  const final=r.status==='FINAL_APPROVED'; const viewer=ME.role==='VIEWER';
+  const final=r.status==='FINAL_APPROVED'; const viewer=roRole();
   const editBar=!final&&canEditReport(r)?(editing?`<div class="card noprint" style="background:#fff3e0"><b>تعديل التقييم</b><div class="row wrap" style="margin-top:8px;gap:8px"><button data-act="eSave">حفظ التعديلات</button><button class="alt" data-act="eCancel">إلغاء</button></div>${addPanel(b)}<div class="err" id="eerr"></div></div>`:`<div class="noprint" style="margin:8px 0"><button data-act="eStart">تعديل التقرير (الأقسام والضوابط)</button></div>`):'';
   const vcards=(()=>{
   let list=b.viol;
@@ -960,12 +961,28 @@ let VU={sel:new Set(),loaded:false,id:null};
 const vuUnits=()=>C.units.filter(u=>u.isActive).slice().sort((a,b)=>String(a.templateId||'').localeCompare(String(b.templateId||''))||String(a.kind).localeCompare(String(b.kind))||(a.sortOrder||0)-(b.sortOrder||0));
 function vuRender(){
   const box=el('vu'); if(!box) return;
+  if(el('f_role').value==='EXHIBITION_MANAGER'){ebRender();return}
   if(el('f_role').value!=='VIEWER'){box.innerHTML='';return}
   if(!VU.id){box.innerHTML='<div class="muted">احفظ المستخدم الأول، وبعدين افتحه تاني وحدد وحداته.</div>';return}
   if(!VU.loaded){box.innerHTML='<div class="muted">جاري تحميل الوحدات…</div>';return}
   box.innerHTML='<label>الوحدات اللي يشوفها المشاهد</label><div class="row wrap" style="gap:6px;margin-bottom:6px">'+VU_PRESETS.map((p,i)=>`<button type="button" class="alt" data-act="vuPreset" data-i="${i}">${esc(p[0])}</button>`).join('')+'</div><div style="max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:6px 10px">'+vuUnits().map(u=>`<label class="chk"><input type="checkbox" data-vu="${esc(u.id)}" ${VU.sel.has(u.id)?'checked':''}> ${esc(u.name)} <span class="muted">· ${esc(templateLabel(u.templateId))} · ${u.kind==='ADMINISTRATION'?'إدارة':'قسم'}</span></label>`).join('')+`</div><div class="muted" id="vucnt">المختار: ${VU.sel.size}</div>`;
 }
+let EB={sel:new Set(),loaded:false,id:null};
+function ebRender(){
+  const box=el('vu'); if(!box) return;
+  if(!EB.id){box.innerHTML='<div class="muted">احفظ المستخدم الأول بدور مدير منطقة المعارض، وبعدين افتحه تاني وحدد فروعه.</div>';return}
+  if(!EB.loaded){box.innerHTML='<div class="muted">جاري تحميل الفروع…</div>';return}
+  box.innerHTML='<label>الفروع اللي يشوفها مدير المعارض (تقارير معتمدة نهائيًا، قراءة فقط)</label><div style="max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:6px 10px">'+C.branches.map(b=>`<label class="chk"><input type="checkbox" data-eb="${esc(b.id)}" ${EB.sel.has(b.id)?'checked':''}> ${esc(b.name)}</label>`).join('')+`</div><div class="muted" id="ebcnt">المختار: ${EB.sel.size}</div>`;
+}
+async function ebLoad(id){
+  EB={sel:new Set(),loaded:false,id:id||null};
+  if(!id) return;
+  try{ const r=await api('/rest/v1/exhibition_branches?select=branch_id&user_id=eq.'+encodeURIComponent(id)); EB.sel=new Set((r||[]).map(x=>x.branch_id)); EB.loaded=true }
+  catch(e){ const b=el('vu'); if(b&&el('f_role').value==='EXHIBITION_MANAGER') b.innerHTML='<div class="err">تعذّر تحميل الفروع: '+esc(errTxt(e))+'</div>'; return }
+  if(el('f_role')&&el('f_role').value==='EXHIBITION_MANAGER') ebRender();
+}
 async function vuLoad(id){
+  ebLoad(id);
   VU={sel:new Set(),loaded:false,id:id||null}; vuRender();
   if(!id) return;
   try{ const r=await api('/rest/v1/rpc/get_viewer_units',{method:'POST',body:{p_user:id}}); VU.sel=new Set(r||[]); VU.loaded=true }
@@ -991,6 +1008,7 @@ async function saveUser(id){
     else await api(`/functions/v1/${CFG.fn}`,{method:'POST',body:{action:'create',name,username:el('f_user').value.trim(),role,password:pass}});
     // الدور اتحفظ الأول (لازم يبقى VIEWER على السيرفر)، وبعدين الوحدات
     if(id&&role==='VIEWER'&&VU.loaded&&VU.id===id) await api('/rest/v1/rpc/set_viewer_units',{method:'POST',body:{p_user:id,p_units:[...VU.sel]}});
+    if(id&&role==='EXHIBITION_MANAGER'&&EB.loaded&&EB.id===id) await api('/rest/v1/rpc/set_exhibition_branches',{method:'POST',body:{p_user:id,p_branches:[...EB.sel]}});
     PROFILES=await api('/rest/v1/profiles?select=*'); NAMES=Object.fromEntries(PROFILES.map(p=>[p.id,p.name])); closeModal(); toast('تم الحفظ'); render();
   }catch(e){el('ferr').textContent=errTxt(e)}
 }
@@ -1353,6 +1371,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
 document.addEventListener('change',e=>{
   if(e.target.dataset&&e.target.dataset.efpart){const [fid,bit]=e.target.dataset.efpart.split('|'); const f=EDIT&&EDIT.findings.find(x=>x.id===fid); if(f){f.violationCount=togglePart(byId(C.controls,f.controlId),f.violationCount,+bit); render()} return}
   if(e.target.id==='f_role'){vuRender();return}
+  if(e.target.dataset&&e.target.dataset.eb!==undefined){const k=e.target.dataset.eb; if(e.target.checked)EB.sel.add(k); else EB.sel.delete(k); const c=el('ebcnt'); if(c)c.textContent='المختار: '+EB.sel.size; return}
   if(e.target.dataset&&e.target.dataset.vu!==undefined){const k=e.target.dataset.vu; if(e.target.checked)VU.sel.add(k); else VU.sel.delete(k); const c=el('vucnt'); if(c)c.textContent='المختار: '+VU.sel.size; return}
   if(e.target.id==='scMonth'){FILTER.month=e.target.value;render();return}
   if(EDIT){ if(e.target.dataset&&e.target.dataset.ef!==undefined){render();return}
